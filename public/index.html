@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lightware UCX Manager</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; background: #f4f4f9; }
+        h1 { color: #333; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border-bottom: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background-color: #0056b3; color: white; }
+        tr:hover { background-color: #f1f1f1; }
+        input[type="text"], input[type="datetime-local"] { padding: 8px; margin-right: 10px; border: 1px solid #ccc; border-radius: 4px; }
+        button { padding: 10px 15px; background-color: #0056b3; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background-color: #004494; }
+        button:disabled { background-color: #ccc; }
+        .status-badge { padding: 4px 8px; border-radius: 12px; font-size: 0.8em; }
+        .status-ok { background: #d4edda; color: #155724; }
+        .msg { margin-top: 10px; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>🚀 Lightware UCX Update Orchestrator</h1>
+
+    <div class="card">
+        <h3>Neues Gerät hinzufügen</h3>
+        <input type="text" id="newIp" placeholder="IP Adresse (z.B. 192.168.0.150)">
+        <input type="text" id="newRoom" placeholder="Raum Name (z.B. Meeting A)">
+        <button onclick="addDevice()" id="btnAdd">Hinzufügen & Prüfen</button>
+        <div id="addStatus" class="msg"></div>
+    </div>
+
+    <div class="card">
+        <h3>Update Steuerung</h3>
+        <p><i>Bitte Firmware (.lfp2) in den Ordner '/firmware' auf dem Server legen!</i></p>
+        <label>Startzeit: <input type="datetime-local" id="startTime"></label>
+        <button onclick="startUpdate()">Update für Auswahl starten</button>
+    </div>
+
+    <div class="card">
+        <h3>Geräteliste</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th width="50"><input type="checkbox" onclick="toggleAll(this)"></th>
+                    <th>Raum</th>
+                    <th>IP</th>
+                    <th>Typ</th>
+                    <th>Label</th>
+                    <th>Aktuelle FW</th>
+                </tr>
+            </thead>
+            <tbody id="deviceTable"></tbody>
+        </table>
+    </div>
+
+    <script>
+        async function loadDevices() {
+            const res = await fetch('/api/devices');
+            const devices = await res.json();
+            const tbody = document.getElementById('deviceTable');
+            tbody.innerHTML = '';
+            devices.forEach(d => {
+                const row = `<tr>
+                    <td><input type="checkbox" class="dev-select" value="${d.ip}"></td>
+                    <td>${d.roomName}</td>
+                    <td>${d.ip}</td>
+                    <td>${d.deviceType || '-'}</td>
+                    <td>${d.deviceLabel || '-'}</td>
+                    <td><span class="status-badge status-ok">${d.firmwareVersion || '-'}</span></td>
+                </tr>`;
+                tbody.innerHTML += row;
+            });
+        }
+
+        function toggleAll(source) {
+            checkboxes = document.getElementsByClassName('dev-select');
+            for(var i=0, n=checkboxes.length;i<n;i++) {
+                checkboxes[i].checked = source.checked;
+            }
+        }
+
+        async function addDevice() {
+            const ip = document.getElementById('newIp').value;
+            const roomName = document.getElementById('newRoom').value;
+            const btn = document.getElementById('btnAdd');
+            const statusDiv = document.getElementById('addStatus');
+            
+            if(!ip) return alert("IP fehlt");
+
+            btn.disabled = true;
+            statusDiv.innerText = "Verbinde zu UCX Device...";
+            statusDiv.style.color = "blue";
+            
+            try {
+                const res = await fetch('/api/devices', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ ip, roomName })
+                });
+                const data = await res.json();
+
+                if(res.ok) {
+                    statusDiv.innerText = "Erfolg: " + data.info.deviceType + " gefunden!";
+                    statusDiv.style.color = "green";
+                    loadDevices();
+                    document.getElementById('newIp').value = '';
+                } else {
+                    statusDiv.innerText = "Fehler: " + (data.message || "Gerät antwortet nicht");
+                    statusDiv.style.color = "red";
+                }
+            } catch(e) {
+                statusDiv.innerText = "Netzwerkfehler";
+                statusDiv.style.color = "red";
+            }
+            btn.disabled = false;
+        }
+
+        async function startUpdate() {
+            const checkboxes = document.querySelectorAll('.dev-select:checked');
+            const ips = Array.from(checkboxes).map(cb => cb.value);
+            const startTime = document.getElementById('startTime').value || new Date().toISOString();
+
+            if(ips.length === 0) return alert("Keine Geräte ausgewählt");
+
+            if(!confirm(`Soll das Update für ${ips.length} Geräte wirklich gestartet werden?`)) return;
+
+            const res = await fetch('/api/update/start', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ ips, startTime })
+            });
+            const json = await res.json();
+            alert(json.message);
+        }
+
+        loadDevices();
+    </script>
+</body>
+</html>
